@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiles 11 · urządzenie w przeglądarce</title>
+<link rel="stylesheet" href="./web.css">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<meta name="description" content="Interaktywny Tiles 11 uruchamiany w przeglądarce. Aplikacje działają lokalnie na urządzeniu.">
+<style>
+:root{
+  --accent:#1e6fd9;
+  --bg:#000; --fg:#fff; --fg2:rgba(255,255,255,.6); --panel:#1f1f1f; --line:rgba(255,255,255,.12);
+  --page:#141414; --page-fg:#ddd;
+  --ease:cubic-bezier(.1,.9,.2,1);
+  --cell:80px; --gap:6px;
+  font-family:"Segoe UI Variable","Segoe UI","Selawik",-apple-system,"Helvetica Neue","Noto Sans",Arial,sans-serif;
+}
+.light{ --bg:#fff; --fg:#000; --fg2:rgba(0,0,0,.55); --panel:#f0f0f0; --line:rgba(0,0,0,.12); }
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--page);color:var(--page-fg);display:flex;flex-direction:column;align-items:center;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit}
+
+/* --- pasek nad urządzeniem --- */
+.bar{display:flex;gap:10px;align-items:center;padding:14px 16px 8px;flex-wrap:wrap;justify-content:center}
+.bar h1{font-weight:300;font-size:22px;margin:0 12px 0 0;color:#fff;letter-spacing:.5px}
+.seg{display:flex;border:1px solid #444}
+.seg button,.btn{background:none;border:0;padding:6px 14px;cursor:pointer;font-size:13px;color:#ccc}
+.seg button.on{background:#fff;color:#000}
+.btn{border:1px solid #444}
+.btn:hover,.seg button:not(.on):hover{background:#2a2a2a}
+.help{font-size:12px;color:#888;padding:6px 16px;text-align:center;max-width:900px}
+.help kbd{border:1px solid #555;padding:0 5px;font-family:inherit;color:#bbb}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;width:100%;min-height:0}
+#scaler{transform-origin:center center}
+
+/* --- obudowy --- */
+.frame{position:relative;display:flex;align-items:center;background:#0b0b0b;border:2px solid #2b2b2b}
+.frame.phone{border-radius:34px;padding:46px 12px 18px}
+.frame.phone::before{content:"";position:absolute;top:20px;left:50%;width:70px;height:6px;margin-left:-35px;border-radius:3px;background:#222}
+.frame.console{border-radius:46px;padding:22px 18px}
+.grip{width:150px;display:none;flex-direction:column;align-items:center;justify-content:space-around;align-self:stretch;padding:24px 0}
+.console .grip{display:flex}
+.stick{width:64px;height:64px;border-radius:50%;background:#1a1a1a;border:2px solid #2e2e2e;box-shadow:inset 0 0 0 10px #141414}
+.dpad{position:relative;width:96px;height:96px}
+.dpad button,.abxy button,.sys button{position:absolute;border:0;background:#222;cursor:pointer;color:#888;font-size:12px}
+.dpad button{width:32px;height:32px}
+.dpad .u{left:32px;top:0}.dpad .d{left:32px;bottom:0}.dpad .l{left:0;top:32px}.dpad .r{right:0;top:32px}
+.abxy{position:relative;width:104px;height:104px}
+.abxy button{width:36px;height:36px;border-radius:50%;font-weight:600}
+.abxy .y{left:34px;top:0}.abxy .a{left:34px;bottom:0}.abxy .x{left:0;top:34px}.abxy .b{right:0;top:34px}
+.sys{position:relative;width:100px;height:30px}
+.sys button{height:22px;width:42px;border-radius:11px;font-size:10px;top:4px}
+.sys .s1{left:0}.sys .s2{right:0}
+.dpad button:active,.abxy button:active,.sys button:active{background:var(--accent);color:#fff}
+
+/* --- ekran --- */
+#screen{position:relative;overflow:hidden;background:var(--bg);color:var(--fg);cursor:default}
+.phone #screen{width:360px;height:740px;border-radius:4px}
+.console #screen{width:800px;height:450px}
+.layer{position:absolute;inset:0}
+.statusbar{position:absolute;top:0;left:0;right:0;height:24px;display:flex;justify-content:space-between;align-items:center;padding:0 10px;font-size:12px;z-index:30;color:var(--fg);pointer-events:none}
+.statusbar .r{display:flex;gap:8px;align-items:center}
+.batt{display:inline-block;width:20px;height:9px;border:1px solid currentColor;position:relative;padding:1px}
+.batt i{display:block;height:100%;width:80%;background:currentColor}
+.sig{display:flex;align-items:flex-end;gap:1px;height:10px}.sig i{width:3px;background:currentColor}
+
+/* nav bar telefonu */
+.navbar{position:absolute;left:0;right:0;bottom:0;height:48px;display:flex;justify-content:space-around;align-items:center;background:#000;z-index:40}
+.console .navbar{display:none}
+.navbar button{background:none;border:0;color:#fff;width:80px;height:48px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.navbar svg{width:22px;height:22px}
+.phone .content-area{bottom:48px}
+.content-area{position:absolute;inset:0}
+
+/* --- ekran blokady --- */
+#lock{background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 55%,#000),#000 75%);z-index:50;transition:transform .45s var(--ease)}
+#lock.gone{transform:translateY(-100%)}
+#lock .time{position:absolute;left:24px;bottom:150px;font-size:86px;font-weight:200;line-height:1;color:#fff}
+#lock .date{position:absolute;left:28px;bottom:118px;font-size:22px;font-weight:300;color:#fff}
+#lock .note{position:absolute;left:28px;bottom:70px;font-size:14px;color:rgba(255,255,255,.8);display:flex;gap:8px;align-items:center}
+#lock .hint{position:absolute;left:0;right:0;bottom:22px;text-align:center;font-size:12px;color:rgba(255,255,255,.6);animation:bob 2s ease-in-out infinite}
+.console #lock .time{bottom:110px;font-size:96px}.console #lock .date{bottom:76px}.console #lock .note{bottom:36px}
+@keyframes bob{50%{transform:translateY(-6px)}}
+
+/* --- Start + lista: pas przesuwany w poziomie --- */
+#strip{position:absolute;inset:0;display:flex;width:200%;transition:transform .35s var(--ease)}
+#strip.list{transform:translateX(-50%)}
+.pane{width:50%;height:100%;position:relative;overflow:hidden}
+#startScroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding:34px 10px 70px;scrollbar-width:none}
+#startScroll::-webkit-scrollbar,#listScroll::-webkit-scrollbar{display:none}
+.console #startScroll{overflow-y:hidden;overflow-x:auto;padding:60px 40px 0 40px;display:flex;align-items:flex-start;gap:24px}
+.start-title{display:none}
+.console .start-title{display:block;position:absolute;top:10px;left:40px;font-size:34px;font-weight:300}
+#grid{display:grid;grid-template-columns:repeat(4,var(--cell));grid-auto-rows:var(--cell);gap:var(--gap);grid-auto-flow:row dense;perspective:1200px}
+.console #grid{grid-template-columns:none;grid-template-rows:repeat(4,var(--cell));grid-auto-columns:var(--cell);grid-auto-flow:column dense;flex:none}
+.allapps{display:flex;align-items:center;gap:8px;margin:18px 2px 0 auto;background:none;border:0;color:var(--fg);font-size:14px;cursor:pointer;padding:8px 4px}
+.phone .allapps{margin-left:auto;justify-content:flex-end;width:100%}
+.console .allapps{flex:none;flex-direction:column;justify-content:center;width:var(--cell);height:calc(var(--cell)*2 + var(--gap));border:2px solid var(--line);margin:0 40px 0 0;font-size:12px;text-align:center}
+.allapps svg{width:22px;height:22px}
+
+/* --- kafelki --- */
+.tile{position:relative;background:var(--accent);color:#fff;cursor:pointer;perspective:700px;transition:transform .15s,opacity .2s;outline:none}
+.tile:active{transform:scale(.97)}
+.tile:hover{filter:brightness(1.08)}
+.s-s{grid-column:span 1;grid-row:span 1}
+.s-m{grid-column:span 2;grid-row:span 2}
+.s-w{grid-column:span 4;grid-row:span 2}
+.flipper{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .7s var(--ease)}
+.flipper.flipped{transform:rotateX(180deg)}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:hidden;background:var(--accent);display:flex;flex-direction:column;justify-content:center;padding:10px 10px 28px}
+.face.back{transform:rotateX(180deg)}
+.s-s .face{padding:0;align-items:center}
+.f-icon{display:flex;align-items:center;justify-content:center;height:100%}
+.f-icon svg{width:36%;max-width:44px;height:auto}
+.s-s .f-icon svg{width:44%}
+.f-big{font-size:44px;font-weight:300;line-height:1}
+.f-sub{font-size:15px;margin-top:4px}
+.f-txt{font-size:14px;line-height:1.35}
+.f-txt b{font-weight:600}
+.f-row{display:flex;align-items:center;gap:14px}
+.f-clock{font-size:20px;font-weight:300}
+.s-m .f-clock,.s-w .f-clock{font-size:42px}
+.label{position:absolute;left:8px;bottom:6px;font-size:12px;z-index:2;pointer-events:none}
+.s-s .label{display:none}
+.badge{position:absolute;right:8px;bottom:6px;font-size:13px;font-weight:600;z-index:2;pointer-events:none}
+.s-s .badge{right:6px;bottom:4px;font-size:12px}
+.mosaic{position:absolute;inset:0;display:grid;gap:2px;padding:0}
+.mosaic div{display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:300;transition:background .8s,opacity .8s}
+.s-w .mosaic{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(2,1fr)}
+.s-m .mosaic{grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(2,1fr)}
+.s-s .mosaic{grid-template-columns:1fr}
+.s-s .mosaic div:not(:first-child){display:none}
+
+/* fokus (pad / klawiatura) */
+.kbd .focused{box-shadow:0 0 0 3px var(--fg);z-index:5}
+.kbd .tile.focused{transform:scale(1.04)}
+
+/* edycja */
+#grid.editing .tile{transform:scale(.92);opacity:.55}
+#grid.editing .tile.sel{transform:scale(1.04);opacity:1;z-index:6}
+.tctl{position:absolute;width:26px;height:26px;border-radius:50%;background:var(--fg);color:var(--bg);border:0;display:none;align-items:center;justify-content:center;cursor:pointer;z-index:7;padding:0}
+.tctl svg{width:14px;height:14px}
+.sel .tctl{display:flex}
+.t-unpin{top:-9px;right:-9px}.t-resize{bottom:-9px;right:-9px}
+
+/* turnstile */
+.turn-out{transform-origin:-30% 50%;animation:tOut .3s ease-in forwards}
+.turn-in{transform-origin:-30% 50%;animation:tIn .45s var(--ease) both}
+@keyframes tOut{to{transform:rotateY(-85deg);opacity:0}}
+@keyframes tIn{from{transform:rotateY(80deg);opacity:0}to{transform:none;opacity:1}}
+
+/* --- lista aplikacji --- */
+#listScroll{position:absolute;inset:0;overflow-y:auto;padding:34px 16px 70px;scrollbar-width:none}
+.console #listScroll{padding:20px 40px;columns:3;column-gap:30px}
+.letter{width:40px;height:40px;border:2px solid var(--accent);color:var(--fg);display:flex;align-items:flex-end;padding:0 0 4px 6px;font-size:18px;margin:14px 0 6px;break-inside:avoid}
+.app-item{display:flex;align-items:center;gap:12px;padding:5px 0;cursor:pointer;outline:none;break-inside:avoid}
+.app-item .ic{width:40px;height:40px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.app-item .ic svg{width:22px;height:22px}
+.app-item span{font-size:16px}
+.app-item .pin{font-size:11px;color:var(--fg2);margin-left:auto}
+.app-item:hover{background:var(--line)}
+
+/* --- aplikacja --- */
+#app{display:none;perspective:1200px}
+#app.show{display:block}
+.appbody{position:absolute;inset:0;padding:30px 0 0 16px;overflow:hidden}
+.console .appbody{padding:24px 0 0 40px}
+.app-name{font-size:13px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;margin-bottom:2px}
+.pivots{display:flex;gap:18px;white-space:nowrap;margin-bottom:14px}
+.pivots button{background:none;border:0;padding:0;font-size:40px;font-weight:300;color:var(--fg2);cursor:pointer;outline:none}
+.pivots button.on{color:var(--fg)}
+.pivot-page{position:absolute;left:16px;right:16px;top:110px;bottom:0;overflow-y:auto;animation:pin .35s var(--ease);scrollbar-width:none}
+.console .pivot-page{left:40px;right:40px;top:104px}
+@keyframes pin{from{transform:translateX(60px);opacity:0}}
+.row{padding:8px 0;font-size:16px;outline:none;cursor:default}
+.row small{display:block;color:var(--fg2);font-size:13px;margin-top:2px}
+.row.click{cursor:pointer}
+.demo-form{display:grid;gap:10px;padding:8px 0}
+.demo-form label{display:grid;gap:5px;font-size:13px;color:var(--fg2)}
+.demo-form input,.demo-form textarea,.demo-form select{width:100%;border:1px solid var(--line);border-radius:0;background:var(--panel);color:var(--fg);font:inherit;padding:9px}
+.demo-form textarea{min-height:84px;resize:vertical}
+.demo-form button,.demo-action{justify-self:start;border:0;background:var(--accent);color:#fff;padding:9px 14px;cursor:pointer}
+.demo-action{margin:4px 0}
+.demo-form input:focus,.demo-form textarea:focus,.demo-form select:focus{outline:2px solid var(--accent);outline-offset:1px}
+.huge{font-size:84px;font-weight:200;line-height:1}
+.srcb{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.3px;padding:1px 6px;margin-left:6px;vertical-align:2px;color:#fff;text-transform:uppercase}
+.src-tile{background:var(--accent)}.src-flathub{background:#4a86cf}.src-fdroid{background:#1a9e5c}.src-winget{background:#6b6b6b}
+.swatches{display:grid;grid-template-columns:repeat(4,56px);gap:8px;margin:8px 0 18px}
+.sw{width:56px;height:56px;border:0;cursor:pointer;outline:none;position:relative}
+.sw.on::after{content:"";position:absolute;inset:5px;border:2px solid #fff}
+.toggle{display:flex;align-items:center;gap:12px;padding:10px 0;cursor:pointer;outline:none;background:none;border:0;font-size:16px}
+.toggle .sw2{width:46px;height:22px;border:2px solid var(--fg);position:relative}
+.toggle .sw2::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;background:var(--fg);transition:left .2s}
+.toggle.on .sw2{background:var(--accent);border-color:var(--accent)}
+.toggle.on .sw2::after{left:27px;background:#fff}
+
+/* --- Centrum akcji --- */
+#ac{z-index:45;background:var(--panel);transform:translateY(-100%);transition:transform .35s var(--ease);padding:34px 12px 12px;display:flex;flex-direction:column}
+#ac.open{transform:none}
+.console #ac{left:auto;width:340px;transform:translateX(100%)}
+.console #ac.open{transform:none}
+.ac-head{display:flex;justify-content:space-between;font-size:13px;color:var(--fg2);margin-bottom:10px}
+.qa{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.qa button{aspect-ratio:1.15;border:0;background:var(--line);color:var(--fg);cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:7px;font-size:11px;text-align:left;outline:none}
+.qa button svg{width:18px;height:18px}
+.qa button.on{background:var(--accent);color:#fff}
+.bright{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:12px}
+.bright input{flex:1;accent-color:var(--accent)}
+.bright svg{width:18px;height:18px;flex:none}
+.notifs{flex:1;overflow-y:auto;scrollbar-width:none}
+.notif{padding:10px;background:var(--line);margin-bottom:4px;font-size:13px;outline:none;cursor:pointer;transition:transform .25s,opacity .25s}
+.notif b{display:block;font-size:12px;color:var(--fg2);font-weight:600;margin-bottom:2px}
+.notif.bye{transform:translateX(110%);opacity:0}
+.ac-clear{align-self:flex-end;background:none;border:0;color:var(--fg);font-size:13px;padding:8px 4px;cursor:pointer;outline:none}
+.grabber{position:absolute;top:0;left:0;right:0;height:26px;z-index:44}
+
+/* --- Pasek gry --- */
+#gamebar{z-index:60;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55)}
+#gamebar.open{display:flex}
+.gb{background:var(--panel);color:var(--fg);padding:18px 22px;width:520px;animation:pin .3s var(--ease)}
+.gb h2{font-weight:300;font-size:26px;margin:0 0 12px}
+.gb-row{display:flex;gap:6px;margin-bottom:14px}
+.gb-row button{flex:1;border:0;background:var(--line);color:var(--fg);padding:12px 6px;cursor:pointer;font-size:13px;outline:none}
+.gb-row button.on{background:var(--accent);color:#fff}
+.gb-stats{display:flex;gap:28px;font-size:12px;color:var(--fg2);margin-bottom:14px}
+.gb-stats b{display:block;font-size:26px;font-weight:300;color:var(--fg)}
+.flash{position:absolute;inset:0;background:#fff;z-index:70;opacity:0;pointer-events:none}
+.flash.go{animation:fl .4s}
+@keyframes fl{10%{opacity:.8}}
+
+#toast{position:absolute;left:50%;bottom:64px;transform:translate(-50%,20px);background:var(--fg);color:var(--bg);padding:8px 14px;font-size:13px;opacity:0;transition:.25s;z-index:80;pointer-events:none;white-space:nowrap}
+.console #toast{bottom:20px}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Tiles</h1>
+  <div class="seg" id="modeSeg">
+    <button data-mode="phone" class="on">Telefon</button>
+    <button data-mode="console">Konsola</button>
+  </div>
+  <button class="btn" id="lockBtn">Zablokuj</button>
+  <button class="btn" id="resetBtn">Przywróć układ</button>
+</div>
+
+<div id="stage"><div id="scaler">
+  <div class="frame phone" id="frame">
+    <div class="grip">
+      <div class="stick"></div>
+      <div class="dpad">
+        <button class="u" data-k="ArrowUp" aria-label="góra">▲</button><button class="l" data-k="ArrowLeft" aria-label="lewo">◀</button>
+        <button class="r" data-k="ArrowRight" aria-label="prawo">▶</button><button class="d" data-k="ArrowDown" aria-label="dół">▼</button>
+      </div>
+      <div class="sys"><button class="s1" data-k="n">☰</button></div>
+    </div>
+
+    <div id="screen">
+      <div class="statusbar"><div class="sig"><i style="height:3px"></i><i style="height:5px"></i><i style="height:7px"></i><i style="height:10px"></i></div>
+        <div class="r"><span id="networkIcons"></span><span id="batteryLabel">—</span><span class="batt" id="batteryIcon"><i></i></span><span class="sbTime"></span></div></div>
+
+      <div class="content-area">
+        <div class="layer" id="home">
+          <div id="strip">
+            <div class="pane"><div class="start-title">Start</div><div id="startScroll"><div id="grid"></div>
+              <button class="allapps" id="allApps" data-focusable></button></div></div>
+            <div class="pane"><div id="listScroll"></div></div>
+          </div>
+        </div>
+        <div class="layer" id="app"></div>
+        <div class="grabber" id="grabber"></div>
+        <div class="layer" id="ac"></div>
+        <div class="layer" id="gamebar"></div>
+      </div>
+
+      <div class="layer" id="lock">
+        <div class="time" id="lockTime"></div><div class="date" id="lockDate"></div>
+        <div class="note"><span id="lockNote"></span></div>
+        <div class="hint">przesuń w górę albo naciśnij Enter</div>
+      </div>
+
+      <div class="navbar">
+        <button data-k="Escape" aria-label="Wstecz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 12H5m6-7-7 7 7 7"/></svg></button>
+        <button data-k="Home" aria-label="Start"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/></svg></button>
+        <button data-k="Search" aria-label="Szukaj"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg></button>
+      </div>
+      <div class="flash" id="flash"></div>
+      <div id="toast"></div>
+    </div>
+
+    <div class="grip">
+      <div class="abxy">
+        <button class="y" data-k="r">Y</button><button class="x" data-k="g">X</button>
+        <button class="b" data-k="Escape">B</button><button class="a" data-k="Enter">A</button>
+      </div>
+      <div class="stick"></div>
+      <div class="sys"><button class="s2" data-k="Home">⌂</button></div>
+    </div>
+  </div>
+</div></div>
+
+<div class="help" id="help"></div>
+
+<script>
+"use strict";
+/* ============ ikony ============ */
+const P = {
+  phone:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  messages:'<path d="M4 5h16v11H9l-5 4z"/>',
+  people:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c3 .2 5 2.4 5 5.8"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  weather:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+  photos:'<rect x="3" y="5" width="18" height="14"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/>',
+  mail:'<rect x="3" y="6" width="18" height="12"/><path d="m3 7 9 6 9-6"/>',
+  music:'<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+  camera:'<path d="M4 8h4l2-3h4l2 3h4v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5" stroke-width="3" stroke-dasharray="3 2.9"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  games:'<path d="M7 8h10a4 4 0 0 1 4 4l1 5a2 2 0 0 1-3.5 1.5L16 16H8l-2.5 2.5A2 2 0 0 1 2 17l1-5a4 4 0 0 1 4-4z"/><path d="M7 10.5v3M5.5 12h3"/><circle cx="16" cy="11" r=".6"/><circle cx="18" cy="13" r=".6"/>',
+  store:'<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
+  maps:'<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/>',
+  browser:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+  notes:'<path d="M5 3h10l4 4v14H5z"/><path d="M8 10h8M8 14h8M8 18h5"/>',
+  calc:'<rect x="5" y="3" width="14" height="18"/><rect x="8" y="6" width="8" height="4"/><path d="M8.5 14h1M11.5 14h1M14.5 14h1M8.5 17.5h1M11.5 17.5h1M14.5 17.5h1"/>',
+  files:'<path d="M3 6h6l2 2h10v11H3z"/>',
+  radio:'<rect x="3" y="9" width="18" height="11"/><circle cx="8" cy="14.5" r="2.5"/><path d="M13 13h5M13 16h5M6 9l11-5"/>',
+  voice:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/>',
+  wifi:'<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/>',
+  mobile:'<path d="M3 20V4m5 16V8m5 12v-8m5 8v-4m4 4V2"/>',
+  sound:'<path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M17 9a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/>',
+  bt:'<path d="m7 7 10 10-5 4V3l5 4L7 17"/>',
+  plane:'<path d="M21 15v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V8l-8 5v2l8-2.5V18l-2 1.5V21l3.5-1 3.5 1v-1.5L13 18v-5.5z"/>',
+  loc:'<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+  torch:'<path d="M7 3h10v4l-3 4v10h-4V11L7 7z"/>',
+  gamemode:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  moon:'<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/>',
+  rotate:'<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/>',
+  x:'<path d="M6 6l12 12M18 6 6 18"/>',
+  resize:'<path d="M4 14v6h6M20 10V4h-6M4 20l7-7M20 4l-7 7"/>',
+  arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
+};
+const icon = (n, sw=1.6) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="square">${P[n]||P.files}</svg>`;
+
+/* ============ dane ============ */
+const DAYS = ['niedziela','poniedziałek','wtorek','środa','czwartek','piątek','sobota'];
+const MONTHS = ['stycznia','lutego','marca','kwietnia','maja','czerwca','lipca','sierpnia','września','października','listopada','grudnia'];
+const now = () => new Date();
+const hhmm = d => d.getHours()+':'+String(d.getMinutes()).padStart(2,'0');
+
+const APPS = {
+  phone:   {name:'Telefon', ic:'phone', faces:[null, ()=>'<div class="f-txt"><b>Nieodebrane</b><br>Mama · 09:12</div>']},
+  messages:{name:'Wiadomości', ic:'messages', badge:3, faces:[null, ()=>'<div class="f-txt"><b>Ania</b><br>Widzimy się o 18?</div>', ()=>'<div class="f-txt"><b>Kuba</b><br>Masz już nowego handhelda?</div>']},
+  people:  {name:'Ludzie', ic:'people', mosaic:'people'},
+  calendar:{name:'Kalendarz', ic:'calendar', faces:[()=>{const d=now();return `<div class="f-big">${d.getDate()}</div><div class="f-sub">${DAYS[d.getDay()]}</div>`}, ()=>'<div class="f-txt"><b>Spotkanie zespołu</b><br>14:00 · sala Kafel</div>', ()=>'<div class="f-txt"><b>Urodziny Oli</b><br>jutro, cały dzień</div>']},
+  weather: {name:'Pogoda', ic:'weather', faces:[()=>'<div class="f-row"><span class="f-big">4°</span><span class="f-txt">Warszawa<br>Pochmurno</span></div>', ()=>'<div class="f-txt"><b>Jutro</b> 6° / 1°<br>Deszcz po południu</div>']},
+  photos:  {name:'Zdjęcia', ic:'photos', mosaic:'photos'},
+  mail:    {name:'Poczta', ic:'mail', badge:5, faces:[null, ()=>'<div class="f-txt"><b>Zespół Tiles</b><br>Przegląd łatek jądra 0001-0003</div>']},
+  music:   {name:'Muzyka', ic:'music', faces:[null, ()=>'<div class="f-txt"><b>Teraz gra</b><br>Neon Lights · Nocny Pociąg</div>']},
+  camera:  {name:'Aparat', ic:'camera'},
+  settings:{name:'Ustawienia', ic:'settings'},
+  clock:   {name:'Zegar', ic:'clock', clock:true},
+  games:   {name:'Gry', ic:'games', faces:[null, ()=>'<div class="f-txt"><b>Ostatnio</b><br>Orbit Drift · 74%</div>', ()=>'<div class="f-txt"><b>Osiągnięcie</b><br>Pierwsze okrążenie poniżej minuty</div>']},
+  store:   {name:'Sklep', ic:'store'},
+  maps:    {name:'Mapy', ic:'maps'},
+  browser: {name:'Przeglądarka', ic:'browser'},
+  notes:   {name:'Notatki', ic:'notes'},
+  calc:    {name:'Kalkulator', ic:'calc'},
+  files:   {name:'Pliki', ic:'files'},
+  radio:   {name:'Radio FM', ic:'radio'},
+  voice:   {name:'Dyktafon', ic:'voice'},
+};
+const DEFAULT_LAYOUT = [
+  ['phone','m'],['messages','m'],['people','w'],['calendar','w'],['mail','s'],['camera','s'],
+  ['settings','s'],['clock','s'],['photos','m'],['music','m'],['weather','w'],['games','m'],
+  ['store','s'],['maps','s'],['browser','s'],['notes','s'],
+];
+const ACCENTS = ['#1e6fd9','#00a3a3','#1a9e5c','#7ab800','#f26b1d','#e03b3b','#d6247a','#7a4ee0'];
+
+/* ============ stan ============ */
+const store = {
+  get(k,d){try{const v=localStorage.getItem('tiles.'+k);return v?JSON.parse(v):d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem('tiles.'+k,JSON.stringify(v))}catch(e){}}
+};
+const DEMO_DEFAULTS = {
+  sms:[
+    {recipient:'Ania',body:'Widzimy się o 18?',when:'09:12'},
+    {recipient:'Kuba',body:'Masz już nowego handhelda?',when:'wczoraj'},
+    {recipient:'Mama',body:'Zadzwoń jak możesz',when:'poniedziałek'},
+  ],
+  calls:[{name:'Mama',number:'123 456 789',when:'09:12',kind:'Nieodebrane'}],
+  mail:[
+    {from:'Zespół Tiles',subject:'Przegląd łatek jądra',body:'Cześć! Wrzuciliśmy nowy przegląd łatek jądra 0001-0003.',when:'09:12'},
+    {from:'Ania',subject:'Spotkanie dzisiaj',body:'Czy pasuje Ci godzina 18:00?',when:'wczoraj'},
+  ],
+  sentMail:[],
+};
+const savedDemo=store.get('demo',DEMO_DEFAULTS);
+const demoData=savedDemo&&Array.isArray(savedDemo.sms)&&Array.isArray(savedDemo.calls)&&Array.isArray(savedDemo.mail)&&Array.isArray(savedDemo.sentMail)
+  ? savedDemo : JSON.parse(JSON.stringify(DEMO_DEFAULTS));
+const initialQA=store.get('quickSettings',{});
+const S = {
+  mode: store.get('mode','phone'),
+  theme: store.get('theme','dark'),
+  accent: store.get('accent',ACCENTS[0]),
+  layout: store.get('layout',DEFAULT_LAYOUT),
+  view:'lock', app:null, ac:false, gamebar:false, edit:null, mailOpen:null,
+  qa: {wifi:true,bt:false,plane:false,mobile:true,sound:true,loc:true,torch:false,gamemode:false,moon:false,rotate:true,...initialQA},
+  brightness:store.get('brightness',70), volume:store.get('volume',65), demo:demoData,
+  weatherCity:store.get('weatherCity','Warszawa'),
+  profile:'balanced', notifs:[
+    {app:'Wiadomości',t:'Ania: Widzimy się o 18?'},
+    {app:'Kalendarz',t:'Spotkanie zespołu za 30 min'},
+    {app:'Sklep',t:'Zaktualizowano 3 aplikacje'},
+  ],
+};
+const $ = s => document.querySelector(s);
+const screen=$('#screen'), grid=$('#grid'), strip=$('#strip'), appEl=$('#app'), acEl=$('#ac'), gbEl=$('#gamebar'), lockEl=$('#lock');
+const batteryState={level:null,charging:false,supported:false};
+
+/* ============ geometria i tryb ============ */
+function applyMode(){
+  const f=$('#frame');
+  f.className='frame '+S.mode;
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===S.mode));
+  const cell = S.mode==='phone' ? (360-20-18)/4 : (450-60-34-18)/4;
+  screen.style.setProperty('--cell',cell+'px');
+  $('#allApps').innerHTML = S.mode==='phone' ? `wszystkie aplikacje ${icon('arrow')}` : `${icon('arrow')}<span>wszystkie<br>aplikacje</span>`;
+  $('#help').innerHTML = S.mode==='phone'
+    ? 'Mysz: przesuń Start w lewo po listę aplikacji, przytrzymaj kafelek, żeby go edytować, przeciągnij od góry ekranu po Centrum akcji. Klawiatura: <kbd>←↑→↓</kbd> <kbd>Enter</kbd> <kbd>Esc</kbd> wstecz, <kbd>N</kbd> Centrum akcji, <kbd>R</kbd> zmień rozmiar kafelka, <kbd>P</kbd> przypnij z listy.'
+    : 'Pad (Gamepad API) albo klawiatura: <kbd>←↑→↓</kbd> / krzyżak, <kbd>Enter</kbd> / A, <kbd>Esc</kbd> / B, <kbd>G</kbd> / X Pasek gry, <kbd>R</kbd> / Y rozmiar kafelka, <kbd>N</kbd> Centrum akcji, <kbd>Home</kbd> Start. Przyciski na obudowie też działają.';
+  fit();
+}
+function applyTheme(){
+  screen.classList.toggle('light',S.theme==='light');
+  document.documentElement.style.setProperty('--accent',S.accent);
+}
+function updateNetworkStatus(){
+  const items=[];
+  if(S.qa.wifi) items.push(`<span title="Wi-Fi włączone">${icon('wifi')}</span>`);
+  if(S.qa.mobile) items.push(`<span title="Sieć komórkowa włączona">${icon('mobile')}</span>`);
+  if(S.qa.bt) items.push(`<span title="Bluetooth włączony">${icon('bt')}</span>`);
+  $('#networkIcons').innerHTML=items.join('');
+  $('#networkIcons').style.cssText='display:flex;align-items:center;gap:4px';
+  $('#networkIcons').querySelectorAll('svg').forEach(e=>e.style.cssText='width:13px;height:13px');
+}
+function updateBattery(){
+  const label=$('#batteryLabel'), iconEl=$('#batteryIcon'), fill=iconEl.querySelector('i');
+  if(!batteryState.supported||batteryState.level===null){
+    label.textContent='—'; iconEl.title='Stan baterii niedostępny w tej przeglądarce';
+    label.title=iconEl.title; fill.style.width='0%';
+  }else{
+    const percent=Math.round(batteryState.level*100);
+    label.textContent=`${percent}%`; fill.style.width=`${percent}%`;
+    const state=batteryState.charging?'ładowanie':'na baterii';
+    iconEl.title=`Bateria ${percent}% · ${state}`; label.title=iconEl.title;
+  }
+  const acBattery=$('#acBattery');
+  if(acBattery) acBattery.textContent=label.textContent+(batteryState.charging?' · ładowanie':'');
+}
+async function initBattery(){
+  if(typeof navigator.getBattery!=='function'){ updateBattery(); return; }
+  try{
+    const battery=await navigator.getBattery();
+    batteryState.supported=true;
+    const refresh=()=>{batteryState.level=battery.level;batteryState.charging=battery.charging;updateBattery();};
+    battery.addEventListener('levelchange',refresh);
+    battery.addEventListener('chargingchange',refresh);
+    refresh();
+  }catch(error){
+    console.error('Nie udało się odczytać stanu baterii:',error);
+    updateBattery();
+  }
+}
+function applyBrightness(){
+  screen.style.filter=`brightness(${Math.max(5,Math.min(100,S.brightness))/100})`;
+}
+function saveQuickSettings(){
+  try{localStorage.setItem('tiles.quickSettings',JSON.stringify(S.qa));}
+  catch(error){console.error('Nie udało się zapisać ustawień szybkich:',error);toast('Nie udało się zapisać ustawień');}
+}
+function saveDemo(){
+  try{localStorage.setItem('tiles.demo',JSON.stringify(S.demo));}
+  catch(error){console.error('Nie udało się zapisać danych prototypu:',error);toast('Nie udało się zapisać danych lokalnie');}
+}
+function fit(){
+  const f=$('#frame'), sc=$('#scaler');
+  sc.style.transform='none';
+  const st=$('#stage').getBoundingClientRect();
+  const s=Math.min(1,(st.width-24)/f.offsetWidth,(st.height-12)/f.offsetHeight);
+  sc.style.transform=`scale(${s})`;
+}
+addEventListener('resize',fit);
+
+/* ============ Start ============ */
+const live = new Map(); // id -> {idx,next}
+function faceHTML(id,i){ const a=APPS[id]; const fn=a.faces&&a.faces[i]; return fn?fn():`<div class="f-icon">${icon(a.ic)}</div>`; }
+const PEOPLE=['AK','MW','JN','OL','KB','ZP','TS','EW','RG','DM'];
+const shade=()=>`hsl(${Math.floor(Math.random()*360)} 45% ${30+Math.random()*20}%)`;
+function mosaicHTML(kind){
+  let h='<div class="mosaic">';
+  for(let i=0;i<8;i++) h+= kind==='people'
+    ? `<div style="background:${shade()}">${PEOPLE[(i*3)%PEOPLE.length]}</div>`
+    : `<div style="background:${shade()}"></div>`;
+  return h+'</div>';
+}
+function tileHTML([id,size]){
+  const a=APPS[id];
+  let inner;
+  if(a.mosaic) inner = mosaicHTML(a.mosaic);
+  else if(a.clock) inner = `<div class="flipper"><div class="face"><div class="f-icon f-clock" data-clock>${hhmm(now())}</div></div></div>`;
+  else inner = `<div class="flipper"><div class="face front">${faceHTML(id,0)}</div><div class="face back"></div></div>`;
+  return `<div class="tile s-${size}" data-id="${id}" data-focusable tabindex="-1">${inner}
+    <span class="label">${a.name}</span>${a.badge?`<span class="badge">${a.badge}</span>`:''}
+    <button class="tctl t-unpin" aria-label="Odepnij">${icon('x',2.2)}</button>
+    <button class="tctl t-resize" aria-label="Zmień rozmiar">${icon('resize',2.2)}</button></div>`;
+}
+function renderStart(){
+  grid.innerHTML = S.layout.map(tileHTML).join('');
+  live.clear();
+  S.layout.forEach(([id,size])=>{
+    const a=APPS[id];
+    if(size!=='s' && (a.faces&&a.faces.length>1 || a.mosaic)) live.set(id,{idx:0,next:Date.now()+2000+Math.random()*6000});
+  });
+  if(S.edit) setEdit(S.edit);
+}
+function tickLive(){
+  const t=Date.now();
+  document.querySelectorAll('[data-clock]').forEach(e=>e.textContent=hhmm(now()));
+  if(S.view!=='start'||S.app) return;
+  live.forEach((st,id)=>{
+    if(t<st.next) return;
+    st.next=t+4000+Math.random()*5000;
+    const el=grid.querySelector(`[data-id="${id}"]`); if(!el) return;
+    const a=APPS[id];
+    if(a.mosaic){
+      const cells=el.querySelectorAll('.mosaic div'); const c=cells[Math.floor(Math.random()*cells.length)];
+      c.style.background=shade(); if(a.mosaic==='people') c.textContent=PEOPLE[Math.floor(Math.random()*PEOPLE.length)];
+      return;
+    }
+    st.idx=(st.idx+1)%a.faces.length;
+    const fl=el.querySelector('.flipper'); const flipped=fl.classList.contains('flipped');
+    el.querySelector(flipped?'.front':'.back').innerHTML=faceHTML(id,st.idx);
+    fl.classList.toggle('flipped');
+  });
+}
+setInterval(tickLive,1000);
+
+/* edycja */
+function setEdit(id){
+  S.edit=id; grid.classList.toggle('editing',!!id);
+  grid.querySelectorAll('.tile').forEach(t=>t.classList.toggle('sel',t.dataset.id===id));
+}
+function resizeTile(id){
+  const e=S.layout.find(x=>x[0]===id); if(!e) return;
+  e[1]={s:'m',m:'w',w:'s'}[e[1]]; saveLayout(); renderStart(); focusEl(grid.querySelector(`[data-id="${id}"]`));
+}
+function unpin(id){
+  S.layout=S.layout.filter(x=>x[0]!==id); saveLayout(); S.edit=null; renderStart(); renderList(); toast('Odpięto od Start');
+}
+function togglePin(id){
+  if(S.layout.some(x=>x[0]===id)){ unpin(id); return; }
+  S.layout.push([id,'m']); saveLayout(); renderStart(); renderList(); toast('Przypięto do Start');
+}
+function saveLayout(){ store.set('layout',S.layout); }
+
+/* ============ lista aplikacji ============ */
+function renderList(){
+  const ids=Object.keys(APPS).sort((a,b)=>APPS[a].name.localeCompare(APPS[b].name,'pl'));
+  let h='', last='';
+  ids.forEach(id=>{
+    const L=APPS[id].name[0].toUpperCase();
+    if(L!==last){ h+=`<div class="letter">${L.toLowerCase()}</div>`; last=L; }
+    const pinned=S.layout.some(x=>x[0]===id);
+    h+=`<div class="app-item" data-app="${id}" data-focusable tabindex="-1"><div class="ic">${icon(APPS[id].ic)}</div><span>${APPS[id].name}</span>${pinned?'<span class="pin">na Start</span>':''}</div>`;
+  });
+  $('#listScroll').innerHTML=h;
+}
+function showList(on){
+  S.view=on?'list':'start'; strip.classList.toggle('list',on);
+  if(document.body.classList.contains('kbd')) setTimeout(()=>focusFirst(),50);
+}
+
+/* ============ aplikacje ============ */
+const escapeHTML = value => String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const WEATHER = {
+  Warszawa:{temp:4,feels:1,wind:14,summary:'Pochmurno',forecast:['jutro|6° / 1° · deszcz','czwartek|5° / 0° · pochmurno','piątek|8° / 3° · słońce','sobota|7° / 2° · przelotny deszcz']},
+  Kraków:{temp:6,feels:3,wind:9,summary:'Częściowe zachmurzenie',forecast:['jutro|7° / 2° · przejaśnienia','czwartek|6° / 1° · pochmurno','piątek|9° / 4° · słońce','sobota|8° / 3° · deszcz']},
+  Gdańsk:{temp:3,feels:-1,wind:22,summary:'Wiatr i przelotny deszcz',forecast:['jutro|5° / 2° · deszcz','czwartek|4° / 1° · wiatr','piątek|7° / 3° · pochmurno','sobota|6° / 2° · przejaśnienia']},
+};
+const appPages = {
+  settings:()=>[
+    ['personalizacja',()=>`<div class="row">Kolor akcentu</div><div class="swatches">${ACCENTS.map(c=>`<button class="sw ${c===S.accent?'on':''}" data-accent="${c}" data-focusable style="background:${c}" aria-label="${c}"></button>`).join('')}</div>
+      <button class="toggle ${S.theme==='light'?'on':''}" data-act="theme" data-focusable><span class="sw2"></span>Jasny motyw</button>
+      <div class="row click" data-act="reset" data-focusable>Przywróć domyślny Start<small>Układ i rozmiary kafelków</small></div>`],
+    ['system',()=>`<div class="row" data-focusable>Tiles<small>0.1 · kamień milowy M0 (prototyp)</small></div>
+      <div class="row" data-focusable>Jądro<small>Android Common Kernel 6.6 + łatki Tiles</small></div>
+      <div class="row" data-focusable>Tryb urządzenia<small>${S.mode==='phone'?'Smartfon':'Konsola przenośna'}</small></div>
+      <div class="row" data-focusable>Powłoka<small>Grid (kompozytor) · Pane (UI)</small></div>`],
+  ],
+  phone:()=>[
+    ['klawiatura',()=>`<form class="demo-form" data-demo-form="call">
+      <label>Numer telefonu<input name="number" type="tel" autocomplete="tel" required placeholder="+48 123 456 789" data-focusable></label>
+      <div class="qa" style="grid-template-columns:repeat(3,1fr)">${['1','2','3','4','5','6','7','8','9','*','0','#'].map(n=>`<button type="button" data-digit="${n}" data-focusable>${n}</button>`).join('')}</div>
+      <button type="submit" data-focusable>Połącz</button>
+      <small>Połączenia wymagają modemu i usługi telefonii; prototyp nie wybiera numeru.</small>
+    </form>`],
+    ['ostatnie',()=>S.demo.calls.map(c=>`<div class="row">${escapeHTML(c.name)} · ${escapeHTML(c.kind)}<small>${escapeHTML(c.number)} · ${escapeHTML(c.when)}</small></div>`).join('')||'<div class="row">Brak połączeń</div>'],
+  ],
+  weather:()=>[
+    ['dziś',()=>{const w=WEATHER[S.weatherCity]||WEATHER.Warszawa;return`<label class="row">Miasto<select data-weather-city data-focusable>${Object.keys(WEATHER).map(city=>`<option ${city===S.weatherCity?'selected':''}>${city}</option>`).join('')}</select></label>
+      <div class="huge">${w.temp}°</div><div class="row">${escapeHTML(S.weatherCity)}<small>${w.summary} · odczuwalna ${w.feels}° · wiatr ${w.wind} km/h</small></div>
+      <div class="row"><small>Dane demonstracyjne offline — bez lokalizacji i połączenia z serwisem pogodowym.</small></div>`}],
+    ['prognoza',()=>{const w=WEATHER[S.weatherCity]||WEATHER.Warszawa;return w.forecast.map(r=>{const[a,b]=r.split('|');return`<div class="row" data-focusable>${a}<small>${b}</small></div>`}).join('')}],
+  ],
+  messages:()=>[
+    ['wątki',()=>S.demo.sms.slice().reverse().map(m=>`<div class="row">${escapeHTML(m.recipient)}<small>${escapeHTML(m.body)} · ${escapeHTML(m.when)}</small></div>`).join('')||'<div class="row">Brak wiadomości</div>'],
+    ['nowa',()=>`<form class="demo-form" data-demo-form="sms">
+      <label>Odbiorca<input name="recipient" required autocomplete="off" placeholder="Kontakt lub numer telefonu" data-focusable></label>
+      <label>Wiadomość<textarea name="body" required maxlength="500" data-focusable></textarea></label>
+      <button type="submit" data-focusable>Zapisz wiadomość</button>
+      <small>Wiadomość zostanie zapisana tylko w prototypie. Wysłanie SMS-a wymaga modemu.</small>
+    </form>`],
+  ],
+  mail:()=>[
+    ['odebrane',()=>S.mailOpen===null
+      ? S.demo.mail.map((m,i)=>`<button class="row click" data-mail-open="${i}" data-focusable>${escapeHTML(m.from)} · ${escapeHTML(m.subject)}<small>${escapeHTML(m.when)} · ${escapeHTML(m.body)}</small></button>`).join('')||'<div class="row">Skrzynka jest pusta</div>'
+      : `<button class="demo-action" data-act="mail-back" data-focusable>‹ Wróć do skrzynki</button><div class="row">${escapeHTML(S.demo.mail[S.mailOpen]?.from||'')}</div><div class="row"><b>${escapeHTML(S.demo.mail[S.mailOpen]?.subject||'')}</b><small>${escapeHTML(S.demo.mail[S.mailOpen]?.body||'')}</small></div>`],
+    ['nowa',()=>`<form class="demo-form" data-demo-form="mail">
+      <label>Do<input name="to" type="email" required autocomplete="email" placeholder="adres@example.com" data-focusable></label>
+      <label>Temat<input name="subject" required maxlength="120" data-focusable></label>
+      <label>Wiadomość<textarea name="body" required maxlength="5000" data-focusable></textarea></label>
+      <button type="submit" data-focusable>Zapisz w wersjach roboczych</button>
+      <small>Prototyp nie łączy się z serwerem pocztowym i nie wysyła e-maili.</small>
+    </form><div class="row">Wersje robocze: ${S.demo.sentMail.length}<small>Treść jest przechowywana lokalnie w tej przeglądarce.</small></div>`],
+  ],
+  clock:()=>[
+    ['zegar',()=>`<div class="huge" data-clock>${hhmm(now())}</div><div class="row">${DAYS[now().getDay()]}, ${now().getDate()} ${MONTHS[now().getMonth()]}</div>`],
+    ['alarmy',()=>'<div class="row" data-focusable>06:45<small>dni robocze</small></div><div class="row" data-focusable>09:30<small>weekend · wyłączony</small></div>'],
+  ],
+  games:()=>[
+    ['kolekcja',()=>[['Orbit Drift','74% · ostatnio wczoraj'],['Kafelkowy Labirynt','12% · 3 h'],['Nocny Pociąg Racer','nie rozpoczęto']].map(([a,b])=>`<div class="row click" data-focusable data-act="play">${a}<small>${b}</small></div>`).join('')],
+    ['tryb gry',()=>`<div class="row">Pasek gry<small>${S.mode==='console'?'Naciśnij X albo G w dowolnym momencie':'Dostępny w trybie konsoli'}</small></div><div class="row">Profil wydajności<small>${{eco:'Oszczędny',balanced:'Zrównoważony',perf:'Wydajność'}[S.profile]}</small></div>`],
+  ],
+};
+const SOURCES=[['tile','Tiles','natywne .tile'],['flathub','Flathub','Linux · Flatpak'],['fdroid','F-Droid','Android · .apk'],['winget','winget','Windows · .exe']];
+const srcOn={tile:true,flathub:true,fdroid:true,winget:false};
+const STORE_APPS=[
+  ['Pogoda Plus','tile','kafelek na żywo · pad'],['Edytor zdjęć','flathub','GTK · aarch64'],['Czytnik RSS','fdroid','otwarty kod'],
+  ['Odtwarzacz wideo','flathub','Qt · aarch64'],['Kafelkowy Labirynt','tile','gra · pad'],['Klient poczty','fdroid','otwarty kod'],
+  ['Edytor tekstu','winget','x64 · przez FEX'],['Emulator retro','flathub','SDL · Vulkan'],['Mapy offline','fdroid','otwarty kod'],
+];
+const badge=s=>`<span class="srcb src-${s}">${SOURCES.find(x=>x[0]===s)[1]}</span>`;
+appPages.store=()=>[
+  ['polecane',()=>STORE_APPS.filter(a=>srcOn[a[1]]).map(([n,s,d])=>`<div class="row click" data-focusable data-act="install" data-name="${n}">${n} ${badge(s)}<small>${d}</small></div>`).join('')
+    || '<div class="row">Włącz co najmniej jedno źródło</div>'],
+  ['źródła',()=>SOURCES.map(([k,n,d])=>`<button class="toggle ${srcOn[k]?'on':''}" data-src="${k}" data-focusable><span class="sw2"></span>${n} <small style="color:var(--fg2);margin-left:6px">${d}</small></button>`).join('')
+    +'<div class="row"><small>Każde źródło ma własny klucz podpisu. Aplikacje z różnych źródeł działają w osobnych kapsułach.</small></div>'],
+  ['aktualizacje',()=>'<div class="row">Wszystko aktualne<small>Aktualizacje ze wszystkich źródeł w jednym miejscu</small></div>'],
+];
+function genericPages(id){
+  const n=APPS[id].name;
+  return [['wszystko',()=>`<div class="row">${n}<small>Makieta aplikacji. Natywna wersja powstanie w toolkicie Pane (M4).</small></div>`+[1,2,3,4].map(i=>`<div class="row" data-focusable>Element ${i}<small>Opis elementu ${i}</small></div>`).join('')],
+          ['ostatnie',()=>'<div class="row">Brak ostatnich elementów</div>']];
+}
+let pivotIdx=0;
+function renderApp(){
+  const id=S.app; const pages=(appPages[id]||(()=>genericPages(id)))();
+  pivotIdx=Math.min(pivotIdx,pages.length-1);
+  appEl.innerHTML=`<div class="appbody"><div class="app-name">${APPS[id].name}</div>
+    <div class="pivots">${pages.map((p,i)=>`<button data-pivot="${i}" data-focusable class="${i===pivotIdx?'on':''}">${p[0]}</button>`).join('')}</div>
+    <div class="pivot-page">${pages[pivotIdx][1]()}</div></div>`;
+}
+function openApp(id, fromEl){
+  if(S.app) return;
+  S.app=id; pivotIdx=0; setEdit(null);
+  const tiles=[...(S.view==='list'?document.querySelectorAll('.app-item'):grid.querySelectorAll('.tile'))];
+  const r0=screen.getBoundingClientRect();
+  tiles.forEach(t=>{
+    const r=t.getBoundingClientRect();
+    if(r.bottom<r0.top||r.top>r0.bottom||r.right<r0.left||r.left>r0.right) return;
+    const d = t===fromEl ? 160 : ((r.left-r0.left)/r0.width)*80 + ((r.top-r0.top)/r0.height)*90;
+    t.style.animationDelay=d+'ms'; t.classList.add('turn-out');
+  });
+  setTimeout(()=>{
+    $('#home').style.visibility='hidden';
+    renderApp(); appEl.classList.add('show'); appEl.firstElementChild.classList.add('turn-in');
+    focusFirst();
+  },380);
+}
+function closeApp(){
+  const body=appEl.firstElementChild; if(!body) return;
+  body.classList.remove('turn-in'); body.classList.add('turn-out'); body.style.animationDelay='0ms';
+  setTimeout(()=>{
+    appEl.classList.remove('show'); appEl.innerHTML=''; const was=S.app; S.app=null; S.mailOpen=null;
+    $('#home').style.visibility='';
+    document.querySelectorAll('.turn-out').forEach(t=>{t.classList.remove('turn-out');t.classList.add('turn-in');});
+    setTimeout(()=>document.querySelectorAll('.turn-in').forEach(t=>{t.classList.remove('turn-in');t.style.animationDelay='';}),700);
+    const back=document.querySelector(`[data-id="${was}"]`)||document.querySelector(`[data-app="${was}"]`);
+    if(back) focusEl(back,true);
+  },260);
+}
+
+/* ============ Centrum akcji ============ */
+const QA=[['wifi','Wi-Fi'],['mobile','Sieć kom.'],['bt','Bluetooth'],['sound','Dźwięk'],['plane','Samolot'],['loc','Lokalizacja'],['torch','Latarka'],['gamemode','Tryb gry'],['moon','Nie przeszkadzać'],['rotate','Obrót']];
+function renderAC(){
+  const d=now();
+  const batteryLabel=batteryState.supported&&batteryState.level!==null?`${Math.round(batteryState.level*100)}%${batteryState.charging?' · ładowanie':''}`:'— · odczyt niedostępny';
+  acEl.innerHTML=`<div class="ac-head"><span>${hhmm(d)} · ${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}</span><span id="acBattery">${batteryLabel}</span></div>
+   <div class="qa">${QA.map(([k,n])=>`<button data-qa="${k}" data-focusable class="${S.qa[k]?'on':''}">${icon(k)}<span>${n}</span></button>`).join('')}</div>
+   <div class="bright">${icon('weather')}<input type="range" min="5" max="100" value="${S.brightness}" data-setting="brightness" data-focusable aria-label="Jasność"></div>
+   <div class="bright">${icon('sound')}<input type="range" min="0" max="100" value="${S.volume}" data-setting="volume" data-focusable aria-label="Głośność" ${S.qa.sound?'':'disabled'}></div>
+   <div class="notifs">${S.notifs.map((n,i)=>`<div class="notif" data-notif="${i}" data-focusable><b>${n.app}</b>${n.t}</div>`).join('')||'<div class="row" style="color:var(--fg2)">Brak nowych powiadomień</div>'}</div>
+   <div class="row"><small>Przełączniki i głośność są demonstracją; natywne sterowanie wymaga usług wifid, modemd, audiod i sterowników.</small></div>
+   ${S.notifs.length?'<button class="ac-clear" data-act="clear" data-focusable>wyczyść wszystko</button>':''}`;
+}
+function setAC(on){ S.ac=on; if(on) renderAC(); acEl.classList.toggle('open',on); setTimeout(()=>{ if(on) focusFirst(); },60); }
+
+/* ============ Pasek gry ============ */
+let fps=60, frames=0, fpsT=performance.now();
+(function loop(t){ frames++; if(t-fpsT>=500){fps=Math.round(frames*1000/(t-fpsT));frames=0;fpsT=t; const f=$('#gbFps'); if(f) f.textContent=fps;} requestAnimationFrame(loop); })(performance.now());
+function renderGB(){
+  const P={eco:'Oszczędny',balanced:'Zrównoważony',perf:'Wydajność'};
+  gbEl.innerHTML=`<div class="gb"><h2>Pasek gry</h2>
+    <div class="gb-stats"><div><b id="gbFps">${fps}</b>FPS</div><div><b>${{eco:'1.4',balanced:'2.4',perf:'3.2'}[S.profile]} GHz</b>CPU</div><div><b>${{eco:'38',balanced:'44',perf:'51'}[S.profile]}°</b>SoC</div><div><b>${batteryState.supported&&batteryState.level!==null?`${Math.round(batteryState.level*100)}%`:'—'}</b>bateria</div></div>
+    <div class="gb-row">${Object.entries(P).map(([k,n])=>`<button data-profile="${k}" data-focusable class="${S.profile===k?'on':''}">${n}</button>`).join('')}</div>
+    <div class="gb-row"><button data-act="shot" data-focusable>Zrzut ekranu</button><button data-act="rec" data-focusable>Nagrywaj</button><button data-act="gbclose" data-focusable>Zamknij</button></div></div>`;
+}
+function setGB(on){ if(on&&S.mode!=='console'){ toast('Pasek gry działa w trybie konsoli'); return; } S.gamebar=on; if(on) renderGB(); gbEl.classList.toggle('open',on); if(on) setTimeout(focusFirst,30); }
+
+/* ============ blokada ============ */
+function renderLock(){
+  const d=now();
+  $('#lockTime').textContent=hhmm(d);
+  $('#lockDate').textContent=`${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  $('#lockNote').innerHTML=`${icon('calendar')} Spotkanie zespołu · 14:00`;
+  $('#lockNote svg').style.cssText='width:16px;height:16px';
+  document.querySelectorAll('.sbTime').forEach(e=>e.textContent=hhmm(d));
+  updateNetworkStatus();
+}
+setInterval(renderLock,5000);
+function unlock(){ if(S.view!=='lock') return; S.view='start'; lockEl.classList.add('gone'); lockEl.style.transform=''; setTimeout(focusFirst,300); }
+function lock(){ if(S.app){S.app=null;appEl.classList.remove('show');appEl.innerHTML='';$('#home').style.visibility='';} setAC(false); setGB(false); setEdit(null); strip.classList.remove('list'); S.view='lock'; renderLock(); lockEl.classList.remove('gone'); }
+
+/* ============ silnik fokusu ============ */
+let focused=null;
+function layerRoot(){
+  if(S.gamebar) return gbEl; if(S.ac) return acEl; if(S.view==='lock') return null;
+  if(S.app) return appEl; return S.view==='list' ? $('#listScroll') : $('#startScroll');
+}
+function focusables(){ const r=layerRoot(); return r?[...r.querySelectorAll('[data-focusable]')].filter(e=>e.offsetParent!==null):[]; }
+function focusEl(el,silent){
+  if(focused) focused.classList.remove('focused');
+  focused=el; if(!el) return;
+  el.classList.add('focused');
+  if(el.matches('input,textarea,select')) el.focus({preventScroll:true});
+  el.scrollIntoView({block:'nearest',inline:'nearest',behavior:silent?'auto':'smooth'});
+}
+function focusFirst(){ const f=focusables(); focusEl(f[0]||null,true); }
+function move(dir){
+  const list=focusables(); if(!list.length) return false;
+  if(!focused||!list.includes(focused)){ focusEl(list[0]); return true; }
+  const a=focused.getBoundingClientRect(), ax=a.left+a.width/2, ay=a.top+a.height/2;
+  let best=null, bs=Infinity;
+  for(const e of list){ if(e===focused) continue;
+    const b=e.getBoundingClientRect(), bx=b.left+b.width/2, by=b.top+b.height/2;
+    const dx=bx-ax, dy=by-ay;
+    let main, side;
+    if(dir==='left'){ if(b.right>a.left+2) continue; main=-dx; side=Math.abs(dy); }
+    if(dir==='right'){ if(b.left<a.right-2) continue; main=dx; side=Math.abs(dy); }
+    if(dir==='up'){ if(b.bottom>a.top+2) continue; main=-dy; side=Math.abs(dx); }
+    if(dir==='down'){ if(b.top<a.bottom-2) continue; main=dy; side=Math.abs(dx); }
+    const sc=main+side*2; if(sc<bs){bs=sc;best=e;}
+  }
+  if(best){ focusEl(best); return true; }
+  return false;
+}
+
+/* ============ akcje ============ */
+function back(){
+  if(S.gamebar) return setGB(false);
+  if(S.ac) return setAC(false);
+  if(S.edit) return setEdit(null);
+  if(S.app) return closeApp();
+  if(S.view==='list') return showList(false);
+}
+function home(){
+  if(S.view==='lock') return unlock();
+  if(S.mode==='console' && S.app && !S.gamebar) return setGB(true);
+  setGB(false); setAC(false); setEdit(null);
+  if(S.app) closeApp(); else if(S.view==='list') showList(false);
+}
+function activate(el){
+  if(!el) return;
+  el.click();
+}
+function key(k){
+  if(S.view==='lock'){ if(['Enter',' ','ArrowUp','Home'].includes(k)) unlock(); return; }
+  switch(k){
+    case 'ArrowLeft': case 'ArrowRight': case 'ArrowUp': case 'ArrowDown': {
+      const dir=k.slice(5).toLowerCase();
+      if(S.app && !S.ac && !S.gamebar && (dir==='left'||dir==='right') && focused && focused.dataset.pivot!==undefined){
+        const n=appEl.querySelectorAll('[data-pivot]').length; pivotIdx=(pivotIdx+(dir==='right'?1:n-1))%n; renderApp();
+        focusEl(appEl.querySelector(`[data-pivot="${pivotIdx}"]`),true); return;
+      }
+      if(focused && focused.type==='range' && (dir==='left'||dir==='right')){ focused.value=+focused.value+(dir==='right'?10:-10); return; }
+      const moved=move(dir);
+      if(!moved && !S.app && !S.ac && !S.gamebar){
+        if(S.view==='start' && dir==='right') showList(true);
+        else if(S.view==='list' && dir==='left') showList(false);
+      }
+      return;
+    }
+    case 'Enter': case ' ': return activate(focused);
+    case 'Escape': case 'Backspace': return back();
+    case 'Home': return home();
+    case 'Search': return S.app?null:showList(true);
+    case 'n': return setAC(!S.ac);
+    case 'g': return setGB(!S.gamebar);
+    case 'r': if(focused&&focused.dataset.id&&!S.app) resizeTile(focused.dataset.id); return;
+    case 'p': if(focused&&focused.dataset.app) togglePin(focused.dataset.app); return;
+  }
+}
+addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey) return;
+  if(e.target.closest('input,textarea,select,[contenteditable="true"]')&&e.key!=='Escape') return;
+  const k=e.key.length===1?e.key.toLowerCase():e.key;
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter',' ','Escape','Backspace','Home','n','g','r','p'].includes(k)){
+    e.preventDefault(); document.body.classList.add('kbd'); key(k);
+  }
+});
+addEventListener('pointerdown',e=>{ if(e.pointerType!=='mouse'||!e.target.closest('[data-k]')) document.body.classList.remove('kbd'); });
+
+/* przyciski obudowy i nav bar */
+document.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',e=>{
+  e.stopPropagation(); const k=b.dataset.k;
+  if(k.startsWith('Arrow')||k==='Enter'||k==='r'||k==='g') document.body.classList.add('kbd');
+  key(k);
+}));
+
+/* kliknięcia w ekranie */
+let suppressClick=false;
+screen.addEventListener('click',e=>{
+  if(suppressClick){ suppressClick=false; e.preventDefault(); e.stopPropagation(); return; }
+  const t=e.target;
+  if(t.closest('.t-unpin')){ unpin(t.closest('.tile').dataset.id); return; }
+  if(t.closest('.t-resize')){ resizeTile(t.closest('.tile').dataset.id); return; }
+  const tile=t.closest('.tile');
+  if(tile){ focusEl(tile,true); if(S.edit){ setEdit(tile.dataset.id); return; } openApp(tile.dataset.id,tile); return; }
+  if(S.edit && t.closest('#startScroll')){ setEdit(null); return; }
+  if(t.closest('#allApps')) return showList(true);
+  const item=t.closest('.app-item'); if(item){ focusEl(item,true); return openApp(item.dataset.app,item); }
+  const pv=t.closest('[data-pivot]'); if(pv){ pivotIdx=+pv.dataset.pivot; renderApp(); focusEl(appEl.querySelector(`[data-pivot="${pivotIdx}"]`),true); return; }
+  const sw=t.closest('[data-accent]'); if(sw){ S.accent=sw.dataset.accent; store.set('accent',S.accent); applyTheme(); renderApp(); focusEl(appEl.querySelector(`[data-accent="${S.accent}"]`),true); return; }
+  const qa=t.closest('[data-qa]'); if(qa){
+    const k=qa.dataset.qa;
+    if(S.qa.plane&&(k==='wifi'||k==='mobile')){toast('Wyłącz tryb samolotowy, aby zmienić sieć');return;}
+    S.qa[k]=!S.qa[k]; qa.classList.toggle('on',S.qa[k]); saveQuickSettings(); updateNetworkStatus();
+    if(k==='plane'&&S.qa.plane){
+      S.qa.wifi=false;S.qa.mobile=false;
+      acEl.querySelectorAll('[data-qa="wifi"],[data-qa="mobile"]').forEach(button=>button.classList.remove('on'));
+      saveQuickSettings();updateNetworkStatus();
+    }
+    const volume=acEl.querySelector('[data-setting="volume"]'); if(volume) volume.disabled=!S.qa.sound;
+    if(k==='gamemode'){ S.profile=S.qa[k]?'perf':'balanced'; toast(S.qa[k]?'Tryb gry: profil Wydajność':'Profil Zrównoważony'); }
+    else toast(({wifi:'Wi-Fi',mobile:'Sieć komórkowa',bt:'Bluetooth',sound:'Dźwięk',plane:'Tryb samolotowy',loc:'Lokalizacja',torch:'Latarka',moon:'Nie przeszkadzać',rotate:'Obrót'})[k]+(S.qa[k]?' włączono':' wyłączono')+' · prototyp');
+    return;
+  }
+  const nt=t.closest('[data-notif]'); if(nt){ dismissNotif(+nt.dataset.notif,nt); return; }
+  const digit=t.closest('[data-digit]'); if(digit){ const input=appEl.querySelector('[name="number"]'); if(input){input.value+=digit.dataset.digit;input.focus();} return; }
+  const mail=t.closest('[data-mail-open]'); if(mail){S.mailOpen=Number(mail.dataset.mailOpen);pivotIdx=0;renderApp();focusFirst();return;}
+  const pr=t.closest('[data-profile]'); if(pr){ S.profile=pr.dataset.profile; S.qa.gamemode=S.profile==='perf'; renderGB(); focusEl(gbEl.querySelector(`[data-profile="${S.profile}"]`),true); return; }
+  const act=t.closest('[data-act]')?.dataset.act;
+  if(act==='theme'){ S.theme=S.theme==='dark'?'light':'dark'; store.set('theme',S.theme); applyTheme(); renderApp(); focusEl(appEl.querySelector('[data-act="theme"]'),true); }
+  if(act==='reset'){ resetLayout(); }
+  if(act==='clear'){ S.notifs=[]; renderAC(); focusFirst(); }
+  if(act==='shot'){ const f=$('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); toast('Zapisano zrzut ekranu'); }
+  if(act==='rec'){ toast('Nagrywanie: wkrótce (M5)'); }
+  if(act==='gbclose'){ setGB(false); }
+  if(act==='mail-back'){ S.mailOpen=null; renderApp(); focusFirst(); }
+  if(act==='play'){ toast('Uruchamianie gier: M5'); }
+  if(act==='install'){ toast(`Instalowanie: ${t.closest('[data-act]').dataset.name} (makieta)`); }
+  const src=t.closest('[data-src]'); if(src){ const k=src.dataset.src; srcOn[k]=!srcOn[k]; renderApp(); focusEl(appEl.querySelector(`[data-src="${k}"]`),true); return; }
+  if(t===gbEl) setGB(false);
+});
+screen.addEventListener('input',e=>{
+  const setting=e.target.dataset.setting;
+  if(setting==='brightness'){S.brightness=Number(e.target.value);store.set('brightness',S.brightness);applyBrightness();}
+  if(setting==='volume'){S.volume=Number(e.target.value);store.set('volume',S.volume);}
+});
+screen.addEventListener('change',e=>{
+  if(e.target.matches('[data-weather-city]')){
+    S.weatherCity=WEATHER[e.target.value]?e.target.value:'Warszawa';
+    store.set('weatherCity',S.weatherCity);renderApp();focusFirst();
+  }
+});
+screen.addEventListener('submit',e=>{
+  const form=e.target.closest('[data-demo-form]');
+  if(!form) return;
+  e.preventDefault();
+  const fields=new FormData(form), kind=form.dataset.demoForm;
+  if(kind==='call'){toast('Połączenie niewykonane — brak modemu w prototypie');return;}
+  if(kind==='sms'){
+    S.demo.sms.push({recipient:String(fields.get('recipient')).trim(),body:String(fields.get('body')).trim(),when:hhmm(now())});
+    saveDemo();pivotIdx=0;renderApp();focusFirst();toast('Zapisano lokalnie — SMS nie został wysłany');return;
+  }
+  if(kind==='mail'){
+    S.demo.sentMail.push({to:String(fields.get('to')).trim(),subject:String(fields.get('subject')).trim(),body:String(fields.get('body')).trim(),when:hhmm(now())});
+    saveDemo();pivotIdx=1;renderApp();focusFirst();toast('Zapisano lokalnie — e-mail nie został wysłany');
+  }
+});
+function dismissNotif(i,el){ el.classList.add('bye'); setTimeout(()=>{ S.notifs.splice(i,1); renderAC(); focusFirst(); },250); }
+function resetLayout(){ S.layout=JSON.parse(JSON.stringify(DEFAULT_LAYOUT)); saveLayout(); renderStart(); renderList(); toast('Przywrócono układ Start'); }
+
+/* gesty: przesunięcie Start/lista, przytrzymanie, blokada, Centrum akcji */
+let g=null;
+screen.addEventListener('pointerdown',e=>{
+  if(e.button!==0) return;
+  const r=screen.getBoundingClientRect(), scale=r.height/screen.offsetHeight;
+  g={x:e.clientX,y:e.clientY,scale,moved:false,
+     kind: S.view==='lock'?'lock' : (!S.app&&!S.ac&&!S.gamebar&&(e.clientY-r.top)/scale<26)?'ac' : (!S.app&&!S.ac&&!S.gamebar)?'home':'none',
+     tile:e.target.closest('.tile')||e.target.closest('.app-item')};
+  if(g.tile && !S.app) g.hold=setTimeout(()=>{
+    if(g&&!g.moved){ suppressClick=true;
+      if(g.tile.classList.contains('tile')) setEdit(g.tile.dataset.id); else togglePin(g.tile.dataset.app);
+    }},520);
+});
+addEventListener('pointermove',e=>{
+  if(!g) return;
+  const dx=(e.clientX-g.x)/g.scale, dy=(e.clientY-g.y)/g.scale;
+  if(Math.abs(dx)>8||Math.abs(dy)>8){ g.moved=true; clearTimeout(g.hold); }
+  if(g.kind==='lock'&&dy<0){ lockEl.style.transition='none'; lockEl.style.transform=`translateY(${dy}px)`; }
+  if(g.kind==='ac'&&dy>0&&S.mode==='phone'){ acEl.style.transition='none'; if(!acEl.innerHTML) renderAC(); acEl.style.transform=`translateY(calc(-100% + ${dy}px))`; }
+});
+addEventListener('pointerup',e=>{
+  if(!g) return; clearTimeout(g.hold);
+  const dx=(e.clientX-g.x)/g.scale, dy=(e.clientY-g.y)/g.scale;
+  if(g.kind==='lock'){ lockEl.style.transition=''; if(dy<-90||!g.moved) unlock(); else lockEl.style.transform=''; }
+  else if(g.kind==='ac'){ acEl.style.transition=''; acEl.style.transform=''; if(dy>80||(!g.moved&&S.mode==='phone')) setAC(true); }
+  else if(g.kind==='home' && g.moved && Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.5 && S.mode==='phone'){
+    suppressClick=true; showList(dx<0);
+  } else if(g.moved) suppressClick=true;
+  setTimeout(()=>suppressClick=false,0);
+  g=null;
+});
+screen.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ============ Gamepad API ============ */
+const padPrev={}; let axisT=0;
+function pollPad(){
+  const pads=navigator.getGamepads?navigator.getGamepads():[];
+  for(const p of pads){ if(!p) continue;
+    const map={0:'Enter',1:'Escape',2:'g',3:'r',8:'n',9:'Home',16:'Home',12:'ArrowUp',13:'ArrowDown',14:'ArrowLeft',15:'ArrowRight'};
+    for(const [i,k] of Object.entries(map)){
+      const b=p.buttons[i]; const down=b&&b.pressed; const id=p.index+':'+i;
+      if(down&&!padPrev[id]){ document.body.classList.add('kbd'); key(k); }
+      padPrev[id]=down;
+    }
+    const [ax,ay]=[p.axes[0]||0,p.axes[1]||0], t=performance.now();
+    if((Math.abs(ax)>.6||Math.abs(ay)>.6)&&t-axisT>180){ axisT=t; document.body.classList.add('kbd');
+      key(Math.abs(ax)>Math.abs(ay)?(ax>0?'ArrowRight':'ArrowLeft'):(ay>0?'ArrowDown':'ArrowUp')); }
+  }
+  requestAnimationFrame(pollPad);
+}
+addEventListener('gamepadconnected',()=>toast('Pad podłączony'));
+requestAnimationFrame(pollPad);
+
+/* ============ toast ============ */
+let toastT;
+function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),1800); }
+
+/* ============ przełączniki nad urządzeniem ============ */
+document.querySelectorAll('#modeSeg button').forEach(b=>b.addEventListener('click',()=>{
+  S.mode=b.dataset.mode; store.set('mode',S.mode); applyMode(); if(S.app) renderApp(); setTimeout(()=>{ if(focused) focusEl(focused,true); },50);
+}));
+$('#lockBtn').addEventListener('click',lock);
+$('#resetBtn').addEventListener('click',resetLayout);
+
+/* start */
+applyTheme(); applyMode(); renderStart(); renderList(); renderLock(); applyBrightness(); updateBattery(); initBattery();
+</script>
+<script src="./apps.js"></script>
+</body>
+</html>
